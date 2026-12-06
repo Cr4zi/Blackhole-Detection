@@ -11,6 +11,13 @@ using namespace ns3;
 
 NS_LOG_COMPONENT_DEFINE("BlackholeDetectionSimulation");
 
+struct NeighborReport {
+    uint32_t originNodeId;
+    uint64_t round;
+    Time sampledAt;
+    NeighborPacketCounter::InterfaceCounts counts;
+};
+
 int
 main(int argc, char* argv[])
 {
@@ -75,6 +82,26 @@ main(int argc, char* argv[])
 
     Simulator::Stop(Seconds(11.0));
     Simulator::Run();
+
+    const uint32_t routerId = (*topo.interiorRouters.Begin())->GetId();
+const NeighborReport report{
+    routerId,
+    1,
+    Simulator::Now(),
+    packetCounts.GetCounts(routerId),
+};
+
+std::cout << "Report from router " << report.originNodeId
+          << ", round " << report.round
+          << ", sampled at " << report.sampledAt.GetSeconds() << " s\n";
+
+for (const auto& [interface, count] : report.counts) {
+    std::cout << "  interface " << interface
+              << ", neighbor " << count.neighborNodeId
+              << ", received=" << count.received
+              << ", forwarded=" << count.forwarded << '\n';
+}
+    
     Simulator::Destroy();
 
     return 0;
