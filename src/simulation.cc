@@ -6,9 +6,62 @@
 
 #include "topology.h"
 
+#include <iostream>
+
 using namespace ns3;
 
 NS_LOG_COMPONENT_DEFINE("BlackholeDetectionSimulation");
+
+namespace {
+
+struct NeighborPacketCount {
+    uint32_t neighborNodeId;
+    uint64_t received = 0;
+    uint64_t forwarded = 0;
+};
+
+using InterfaceCounts = std::map<uint32_t, NeighborPacketCount>;
+using RouterCounts = std::map<uint32_t, InterfaceCounts>;
+
+void
+CountReceived(InterfaceCounts* counts, Ptr<const Packet>, Ptr<Ipv4>, uint32_t interface)
+{
+    auto entry = counts->find(interface);
+    if (entry != counts->end()) {
+        ++entry->second.received;
+    }
+}
+
+void
+CountForwarded(InterfaceCounts* counts, const Ipv4Header&, Ptr<const Packet>, uint32_t interface)
+{
+    auto entry = counts->find(interface);
+    if (entry != counts->end()) {
+        ++entry->second.forwarded;
+    }
+}
+
+void
+ConnectNeighborCounters(const Topology& topology, RouterCounts& counts)
+{
+    for (auto router = topology.interiorRouters.Begin(); router != topology.interiorRouters.End();
+         ++router) {
+        const uint32_t nodeId = (*router)->GetId();
+        auto& interfaces = counts[nodeId];
+        for (const auto& edge : topology.adjacency.at(nodeId)) {
+            interfaces.emplace(edge.localIfIndex, NeighborPacketCount{edge.neighborNodeId});
+        }
+
+        auto ipv4 = (*router)->GetObject<Ipv4L3Protocol>();
+        const bool rxConnected = ipv4->TraceConnectWithoutContext(
+            "Rx", MakeBoundCallback(&CountReceived, &interfaces));
+        const bool forwardConnected = ipv4->TraceConnectWithoutContext(
+            "UnicastForward", MakeBoundCallback(&CountForwarded, &interfaces));
+        NS_ABORT_MSG_UNLESS(rxConnected && forwardConnected, "Could not connect IPv4 packet traces");
+    }
+}
+
+} // namespace
 
 int
 main(int argc, char* argv[])
@@ -33,6 +86,8 @@ main(int argc, char* argv[])
     Topology topo = BuildTopology(cfg, stack);
     ExportTopologyDot(topo, "results/topology.dot");
 
+    RouterCounts packetCounts;
+    ConnectNeighborCounters(topo, packetCounts);
     Ipv4GlobalRoutingHelper::PopulateRoutingTables();
 
     constexpr uint16_t port = 9;
@@ -52,6 +107,13 @@ main(int argc, char* argv[])
 
     Simulator::Stop(Seconds(11.0));
     Simulator::Run();
+    for (const auto& [routerId, interfaces] : packetCounts) {
+        for (const auto& [interface, count] : interfaces) {
+            std::cout << "Router " << routerId << " interface " << interface << " neighbor "
+                      << count.neighborNodeId << ": received=" << count.received
+                      << " forwarded=" << count.forwarded << '\n';
+        }
+    }
     Simulator::Destroy();
 
     return 0;
