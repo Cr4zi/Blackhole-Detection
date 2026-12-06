@@ -4,6 +4,7 @@
 #include "ns3/network-module.h"
 #include "ns3/point-to-point-module.h"
 
+#include "blackhole-routing.h"
 #include "topology.h"
 
 using namespace ns3;
@@ -16,6 +17,8 @@ main(int argc, char* argv[])
     TopologyConfig cfg;
     uint32_t maxPackets = 5;
     double intervalSeconds = 1.0;
+    bool enableBlackhole = true;
+    double attackStartSeconds = 2.0;
 
     CommandLine cmd(__FILE__);
     cmd.AddValue("topologySize", "Number of interior routers", cfg.topologySize);
@@ -23,15 +26,35 @@ main(int argc, char* argv[])
     cmd.AddValue("crossLinks", "Enable inter-lane cross-links", cfg.enableCrossLinks);
     cmd.AddValue("maxPackets", "Number of baseline packets to send", maxPackets);
     cmd.AddValue("interval", "Interval between packets in seconds", intervalSeconds);
+    cmd.AddValue("enableBlackhole", "Enable blackhole lure and dropping", enableBlackhole);
+    cmd.AddValue("attackStart", "Simulation time (s) when blackhole starts dropping", attackStartSeconds);
     cmd.Parse(argc, argv);
 
     Time::SetResolution(Time::NS);
     LogComponentEnable("UdpEchoClientApplication", LOG_LEVEL_INFO);
     LogComponentEnable("UdpEchoServerApplication", LOG_LEVEL_INFO);
+    LogComponentEnable("BlackholeRoutingProtocol", LOG_LEVEL_INFO);
 
-    InternetStackHelper stack; // Swap in custom routing helper in Issue #3
+    InternetStackHelper stack;
     Topology topo = BuildTopology(cfg, stack);
     ExportTopologyDot(topo, "results/topology.dot");
+
+    std::map<uint32_t, Ptr<BlackholeRoutingProtocol>> blackholes;
+    if (enableBlackhole && cfg.numBlackholes > 0)
+    {
+        bool activeAtStart = (attackStartSeconds <= 0.0);
+        blackholes = InstallBlackholeBehavior(topo, activeAtStart);
+        if (!activeAtStart)
+        {
+            for (auto& [bhId, bhProto] : blackholes)
+            {
+                Simulator::Schedule(Seconds(attackStartSeconds),
+                                    &BlackholeRoutingProtocol::SetDroppingActive,
+                                    bhProto,
+                                    true);
+            }
+        }
+    }
 
     Ipv4GlobalRoutingHelper::PopulateRoutingTables();
 
