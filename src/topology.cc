@@ -40,7 +40,7 @@ Topology BuildTopology(const TopologyConfig& cfg, InternetStackHelper& stack) {
     Ipv4AddressHelper ipHelper;
     ipHelper.SetBase("10.1.0.0", "255.255.255.252");
 
-    auto connect = [&](Ptr<Node> u, Ptr<Node> v, double cost = 1.0)
+    auto connect = [&](Ptr<Node> u, Ptr<Node> v, double cost = 10.0)
         -> std::pair<Ipv4Address, Ipv4Address> {
         NetDeviceContainer devs = p2p.Install(u, v);
         Ipv4InterfaceContainer ifs = ipHelper.Assign(devs);
@@ -48,6 +48,9 @@ Topology BuildTopology(const TopologyConfig& cfg, InternetStackHelper& stack) {
 
         auto [ipv4U, ifIdxU] = ifs.Get(0);
         auto [ipv4V, ifIdxV] = ifs.Get(1);
+        auto metric = static_cast<uint16_t>(cost);
+        ipv4U->SetMetric(ifIdxU, metric);
+        ipv4V->SetMetric(ifIdxV, metric);
         Ipv4Address ipU = ifs.GetAddress(0);
         Ipv4Address ipV = ifs.GetAddress(1);
 
@@ -65,16 +68,16 @@ Topology BuildTopology(const TopologyConfig& cfg, InternetStackHelper& stack) {
 
     // Wire S -> lane entry, intra-lane hops, and lane exit -> D
     for (uint32_t p = 0; p < numLanes; ++p) {
-        auto [sIp, entryIp] = connect(topo.source, lanes[p].front(), 1.0);
+        auto [sIp, entryIp] = connect(topo.source, lanes[p].front(), 10.0);
         if (p == 0) {
             topo.sourceIp = sIp;
         }
 
         for (size_t h = 0; h + 1 < lanes[p].size(); ++h) {
-            connect(lanes[p][h], lanes[p][h + 1], 1.0);
+            connect(lanes[p][h], lanes[p][h + 1], 10.0);
         }
 
-        auto [exitIp, dIp] = connect(lanes[p].back(), topo.destination, 1.0);
+        auto [exitIp, dIp] = connect(lanes[p].back(), topo.destination, 10.0);
         if (p == 0) {
             topo.destinationIp = dIp;
         }
@@ -86,7 +89,7 @@ Topology BuildTopology(const TopologyConfig& cfg, InternetStackHelper& stack) {
             size_t sharedHops = std::min(lanes[p].size(), lanes[p + 1].size());
             for (size_t h = 0; h < sharedHops; ++h) {
                 // Slightly higher cost so primary paths stay along lanes unless rerouting
-                connect(lanes[p][h], lanes[p + 1][h], 1.5);
+                connect(lanes[p][h], lanes[p + 1][h], 15.0);
             }
         }
     }
@@ -119,8 +122,8 @@ Topology BuildTopology(const TopologyConfig& cfg, InternetStackHelper& stack) {
         uint32_t srcLane = c % numLanes;
         uint32_t dstLane = (c + 1) % numLanes;
 
-        connect(txHost, lanes[srcLane].front(), 1.0);
-        auto [rxIp, routerIp] = connect(rxHost, lanes[dstLane].back(), 1.0);
+        connect(txHost, lanes[srcLane].front(), 10.0);
+        auto [rxIp, routerIp] = connect(rxHost, lanes[dstLane].back(), 10.0);
 
         topo.crossTraffic.push_back({txHost, rxHost, rxIp});
     }
