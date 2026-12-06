@@ -14,14 +14,45 @@ int
 main(int argc, char* argv[])
 {
     TopologyConfig cfg;
-    CommandLine cmd;
+    uint32_t maxPackets = 5;
+    double intervalSeconds = 1.0;
+
+    CommandLine cmd(__FILE__);
     cmd.AddValue("topologySize", "Number of interior routers", cfg.topologySize);
     cmd.AddValue("numBlackholes", "Number of blackhole routers", cfg.numBlackholes);
     cmd.AddValue("crossLinks", "Enable inter-lane cross-links", cfg.enableCrossLinks);
+    cmd.AddValue("maxPackets", "Number of baseline packets to send", maxPackets);
+    cmd.AddValue("interval", "Interval between packets in seconds", intervalSeconds);
     cmd.Parse(argc, argv);
+
+    Time::SetResolution(Time::NS);
+    LogComponentEnable("UdpEchoClientApplication", LOG_LEVEL_INFO);
+    LogComponentEnable("UdpEchoServerApplication", LOG_LEVEL_INFO);
 
     InternetStackHelper stack; // Swap in custom routing helper in Issue #3
     Topology topo = BuildTopology(cfg, stack);
     ExportTopologyDot(topo, "results/topology.dot");
+
+    Ipv4GlobalRoutingHelper::PopulateRoutingTables();
+
+    constexpr uint16_t port = 9;
+    UdpEchoServerHelper echoServer(port);
+    ApplicationContainer serverApps = echoServer.Install(topo.destination);
+    serverApps.Start(Seconds(1.0));
+    serverApps.Stop(Seconds(10.0));
+
+    UdpEchoClientHelper echoClient(topo.destinationIp, port);
+    echoClient.SetAttribute("MaxPackets", UintegerValue(maxPackets));
+    echoClient.SetAttribute("Interval", TimeValue(Seconds(intervalSeconds)));
+    echoClient.SetAttribute("PacketSize", UintegerValue(1024));
+
+    ApplicationContainer clientApps = echoClient.Install(topo.source);
+    clientApps.Start(Seconds(2.0));
+    clientApps.Stop(Seconds(10.0));
+
+    Simulator::Stop(Seconds(11.0));
+    Simulator::Run();
+    Simulator::Destroy();
+
     return 0;
 }
