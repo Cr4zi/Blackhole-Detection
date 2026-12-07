@@ -4,8 +4,11 @@
 #include "ns3/network-module.h"
 #include "ns3/point-to-point-module.h"
 
+#include "neighbor-packet-counter.h"
 #include "blackhole-routing.h"
 #include "topology.h"
+
+#include <iostream>
 
 using namespace ns3;
 
@@ -39,6 +42,15 @@ main(int argc, char* argv[])
     Topology topo = BuildTopology(cfg, stack);
     ExportTopologyDot(topo, "results/topology.dot");
 
+    NeighborPacketCounter packetCounts;
+    for (auto router = topo.interiorRouters.Begin(); router != topo.interiorRouters.End();
+         ++router) {
+        NeighborPacketCounter::InterfaceNeighbors neighbors;
+        for (const auto& edge : topo.adjacency.at((*router)->GetId())) {
+            neighbors.emplace(edge.localIfIndex, edge.neighborNodeId);
+        }
+        packetCounts.WatchRouter(*router, neighbors);
+    }
     std::map<uint32_t, Ptr<BlackholeRoutingProtocol>> blackholes;
     if (enableBlackhole && cfg.numBlackholes > 0)
     {
@@ -75,6 +87,7 @@ main(int argc, char* argv[])
 
     Simulator::Stop(Seconds(11.0));
     Simulator::Run();
+    packetCounts.Print(std::cout);
     Simulator::Destroy();
 
     return 0;
